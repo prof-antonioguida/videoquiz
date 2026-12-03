@@ -1036,7 +1036,7 @@ html[data-theme="dark"] .tm-btn.off{background:#252b3a}
   </section>
 </main>
 
-<footer class="foot no-print">Videoquiz · app del prof. Antonio Guida · <a href="mailto:furtwangler900@gmail.com">furtwangler900@gmail.com</a><br><span class="ver">versione del 25/11/2026 20:59</span></footer>
+<footer class="foot no-print">Videoquiz · app del prof. Antonio Guida · <a href="mailto:furtwangler900@gmail.com">furtwangler900@gmail.com</a><br><span class="ver">versione del 03/12/2026 14:07</span></footer>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <div id="diag" class="diag" hidden></div>
 
@@ -2679,6 +2679,7 @@ function onAssignClick(e) {
     const open = a.open !== false;
     popMenu(b, [
       { label: 'Rinomina', icon: 'edit', onClick: () => renameAssign(a) },
+      { label: 'Cambia password', icon: 'key', onClick: () => changePassword(a) },
       { label: open ? 'Chiudi (gli alunni non possono pi\u00f9 svolgerla)' : 'Riapri', icon: open ? 'lock' : 'lockopen', onClick: () => toggleAssign(a) },
       { label: a.allowSave === true ? 'Disattiva il salvataggio per riprendere pi\u00f9 tardi' : 'Attiva il salvataggio per riprendere pi\u00f9 tardi', icon: 'save', onClick: () => toggleSave(a) },
       { label: a.allowAsIs === true ? 'Disattiva la consegna senza recuperi' : 'Attiva la consegna senza recuperi', icon: 'send', onClick: () => toggleAsIs(a) },
@@ -2881,46 +2882,71 @@ function showLinkModal(a) {
     (others.length ? '<div class="msg info">' + ico('link') + ' Questo link è lo stesso di ' + (others.length === 1 ? 'un\'altra assegnazione' : 'altre ' + others.length + ' assegnazioni') + ': ' + others.map(x => '«' + esc(x.name) + '» (password <b>' + esc(x.password) + '</b>)').join(', ') + '. Ogni gruppo di alunni entra con la propria password: chi usa la password di questa assegnazione finisce qui.</div>' : '') +
     '<p>Dai agli alunni <b>il link</b> e <b>la password</b>. Puoi anche collegare il link a un\'immagine cliccabile sul tuo sito: la password non \u00e8 contenuta nel link.</p>' +
     '<div class="fld"><span>Link del test</span><div class="copy-row"><input type="text" readonly class="lk"><button type="button" class="btn sm" data-copy="lk">' + ico('copy') + ' Copia</button></div></div>' +
-    '<div class="fld"><span>Password</span><div class="copy-row"><input type="text" readonly class="pw"><button type="button" class="btn sm" data-copy="pw">' + ico('copy') + ' Copia</button></div></div>' +
+    '<div class="fld"><span>Password</span><div class="copy-row"><input type="text" class="pw" maxlength="40" autocapitalize="off" autocorrect="off" spellcheck="false" title="Puoi scrivere qui una nuova password e salvarla"><button type="button" class="btn sm primary" data-savepw hidden>' + ico('save') + ' Salva</button><button type="button" class="btn sm" data-copy="pw">' + ico('copy') + ' Copia</button></div><div class="err pw-err"></div></div>' +
     '<div class="btn-row"><button type="button" class="btn sm" data-msg>' + ico('copy') + ' Copia il messaggio per gli alunni</button><a class="btn sm" target="_blank" rel="noopener">' + ico('open') + ' Apri il test</a><button type="button" class="btn sm" data-chpw>' + ico('lock') + ' Cambia password</button></div>' +
     (location.protocol === 'file:' ? '<div class="msg bad">Stai usando l\'app come file dal computer, quindi questo link non funzioner\u00e0: apri l\'app pubblicata su GitHub Pages e copia il link da l\u00ec.</div>' : '') +
     (a.open === false ? '<div class="msg bad">Questa assegnazione \u00e8 chiusa: gli alunni non potranno svolgere il test finch\u00e9 non la riapri.</div>' : '') +
     '<p class="hint">' + (a.allowSave === true ? 'Salvataggio attivo: gli alunni possono interrompere il test e riprenderlo pi\u00f9 tardi con il loro codice personale di 4 cifre.' : 'Salvataggio non attivo: il test va svolto in un\'unica volta.') + ' Puoi cambiarlo dal menu \u22ee dell\'assegnazione.</p>' +
     '</div>');
   $('.lk', body).value = link; $('.pw', body).value = a.password; $('a.btn', body).href = link;
+  const pwIn = $('.pw', body), saveBtn = $('[data-savepw]', body), pwErr = $('.pw-err', body);
+  const pwDirty = () => { const d = pwIn.value.trim() !== String(a.password || ''); saveBtn.hidden = !d; pwErr.textContent = ''; };
+  pwIn.addEventListener('input', pwDirty);
+  pwIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!saveBtn.hidden) saveBtn.click(); } });
   body.addEventListener('click', async e => {
     const c = e.target.closest('[data-copy]');
-    if (c) copyText($('.' + c.dataset.copy, body).value);
+    if (c) { if (c.dataset.copy === 'pw' && !saveBtn.hidden) { pwErr.textContent = 'Prima salva la nuova password (oppure rimetti quella di prima).'; return; } copyText($('.' + c.dataset.copy, body).value); }
     if (e.target.closest('[data-msg]')) copyText((t.title ? t.title + ' \u2013 ' : '') + a.name + '\nApri questo link: ' + link + '\nPassword: ' + a.password);
-    if (e.target.closest('[data-chpw]')) { const np = await changePassword(a); if (np) $('.pw', body).value = np; }
+    if (e.target.closest('[data-chpw]')) { const np = await changePassword(a); if (np) { pwIn.value = np; pwDirty(); } }
+    if (e.target.closest('[data-savepw]')) {
+      saveBtn.disabled = true; saveBtn.classList.add('loading');
+      const r = await setAssignPassword(a, pwIn.value.trim());
+      saveBtn.disabled = false; saveBtn.classList.remove('loading');
+      if (r.err) { pwErr.textContent = r.err; return; }
+      pwIn.value = a.password; pwDirty(); renderAssignList(); toast('Password cambiata: comunicala agli alunni.', 'ok');
+    }
   });
   modal({ title: a.name, body, wide: true, buttons: [{ label: 'Chiudi', cls: 'primary', value: true }] });
+}
+/* cambia la password di un'assegnazione (anche appena creata, chiusa o riaperta). Restituisce { pwd } oppure { err } */
+async function setAssignPassword(a, pwd) {
+  pwd = String(pwd || '').trim();
+  const pe = checkPwd(pwd); if (pe) return { err: pe };
+  /* si usa sempre l'assegnazione aggiornata dell'elenco (stesso id), con il suo stato attuale */
+  const cur = S.assigns.find(x => x.id === a.id);
+  if (cur && cur !== a) { Object.assign(a, cur); }
+  if (normPwd(pwd) === normPwd(a.password) && pwd === a.password) return { pwd };
+  try {
+    const t = S.tests.find(x => x.id === a.testId) || S.curTest;
+    if (!t) return { err: 'Non trovo il test di questa assegnazione: torna a «I miei test» e riprova.' };
+    const cl = await pwdClash(a, pwd, a.id);
+    if (cl) return { err: clashMsg(cl) };
+    const key = await pubKeyFor(linkOf(a), pwd);
+    if (key === a.pubKey) await updateDoc(doc(db, 'assignments', a.id), { password: pwd });
+    else {
+      const bt = writeBatch(db);
+      bt.set(doc(db, 'pubs', key), pubDoc(a, t, a.open !== false));
+      if (a.pubKey) bt.delete(doc(db, 'pubs', a.pubKey));
+      bt.update(doc(db, 'assignments', a.id), { password: pwd, pubKey: key });
+      await bt.commit();
+      a.pubKey = key;
+    }
+    a.password = pwd;
+    if (cur && cur !== a) { cur.password = pwd; cur.pubKey = a.pubKey; }
+    return { pwd };
+  } catch (ex) { console.error(ex); dbError(ex, 'cambio password'); return { err: 'Non è stato possibile cambiare la password: controlla la connessione e riprova.' }; }
 }
 async function changePassword(a) {
   const body = passwordBody('');
   const np = await modal({
     title: 'Cambia password', body, buttons: [{ label: 'Annulla', cls: 'ghost', value: null }, {
       label: 'Cambia', cls: 'primary', onClick: async (b, btn) => {
-        const pwd = $('.ap', body).value.trim(); const errEl = $('.err', body);
-        const pe = checkPwd(pwd); if (pe) { errEl.textContent = pe; return false; }
+        const errEl = $('.err', body); errEl.textContent = '';
         btn.disabled = true; btn.classList.add('loading');
-        try {
-          const t = S.tests.find(x => x.id === a.testId) || S.curTest;
-          const cl = await pwdClash(a, pwd, a.id);
-          if (cl) { errEl.textContent = clashMsg(cl); btn.disabled = false; btn.classList.remove('loading'); return false; }
-          const key = await pubKeyFor(linkOf(a), pwd);
-          if (key === a.pubKey) await updateDoc(doc(db, 'assignments', a.id), { password: pwd });
-          else {
-            const bt = writeBatch(db);
-            bt.set(doc(db, 'pubs', key), pubDoc(a, t, a.open !== false));
-            bt.delete(doc(db, 'pubs', a.pubKey));
-            bt.update(doc(db, 'assignments', a.id), { password: pwd, pubKey: key });
-            await bt.commit();
-            a.pubKey = key;
-          }
-          a.password = pwd;
-          return pwd;
-        } catch (ex) { dbError(ex, 'cambio password'); btn.disabled = false; btn.classList.remove('loading'); return false; }
+        const r = await setAssignPassword(a, $('.ap', body).value);
+        btn.disabled = false; btn.classList.remove('loading');
+        if (r.err) { errEl.textContent = r.err; return false; }
+        return r.pwd;
       }
     }]
   });
